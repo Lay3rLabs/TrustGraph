@@ -20,7 +20,7 @@ struct Component;
 export!(Component with_types_in bindings);
 
 impl Guest for Component {
-    fn run(action: TriggerAction) -> std::result::Result<Option<WasmResponse>, String> {
+    fn run(action: TriggerAction) -> std::result::Result<Vec<WasmResponse>, String> {
         println!("🚀 Starting merkler component execution");
 
         // Load all configuration
@@ -70,7 +70,7 @@ impl Guest for Component {
 
             if results.len() == 0 {
                 println!("⚠️  No accounts to distribute to");
-                return Ok(None);
+                return Ok(vec![]);
             }
 
             let tree_data = results
@@ -130,7 +130,7 @@ impl Guest for Component {
             println!("🎉 Rewards component execution completed successfully");
             println!("📦 Final payload size: {} bytes", payload.len());
 
-            Ok(Some(WasmResponse { payload, ordering: None }))
+            Ok(vec![WasmResponse { payload, ordering: None, event_id_salt: None }])
         })
     }
 }

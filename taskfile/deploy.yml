@@ -81,7 +81,7 @@ tasks:
           done
         fi
         echo "🚀 Deploying service from: {{.SERVICE_URL}}..."
-        {{.DOCKER_SUDO}} docker run --rm --network host \
+        {{.DOCKER_SUDO}} docker run --rm --network host --platform linux/amd64 \
           $(test -f .env && echo "--env-file ./.env") \
           -v $(pwd):/data {{.DOCKER_IMAGE}} wavs-cli \
           deploy-service --service-uri {{.SERVICE_URL}} \
@@ -116,3 +116,80 @@ tasks:
         fi
 
         echo "✅ Single operator with POA deployed successfully"
+
+  single-operator-poa-wavs-app:
+    desc: 'Register WAVS app node as POA operator (skips Docker operator)'
+    vars:
+      WAVS_APP_MNEMONIC: '{{.WAVS_APP_MNEMONIC}}'
+      WAVS_ENDPOINT: '{{.WAVS_ENDPOINT | default "http://localhost:8041"}}'
+      SERVICE_ID: '{{.SERVICE_ID}}'
+      RPC_URL: '{{.RPC_URL | default "http://localhost:8545"}}'
+    cmds:
+      - |
+        if [ "$(task get-deploy-status)" != "DEV" ]; then
+          echo "Not DEV mode — register manually (README_PROD.md)"
+          exit 0
+        fi
+
+        # Read mnemonic: env var > wavs.toml
+        APP_MNEMONIC="${WAVS_APP_MNEMONIC}"
+        if [ -z "$APP_MNEMONIC" ]; then
+          APP_MNEMONIC=$(grep 'signing_mnemonic' wavs.toml | sed 's/.*= *"\(.*\)"/\1/')
+        fi
+        if [ -z "$APP_MNEMONIC" ]; then
+          echo "❌ Could not determine signing_mnemonic (checked WAVS_APP_MNEMONIC env and wavs.toml)"
+          exit 1
+        fi
+
+        # Derive operator identity (HD index 0)
+        OPERATOR_KEY=$(cast wallet private-key --mnemonic "$APP_MNEMONIC" --mnemonic-index 0)
+        OPERATOR_ADDRESS=$(cast wallet address ${OPERATOR_KEY})
+
+        # Get service-specific signing key from WAVS node (falls back to index 1)
+        SERVICE_ID_VAL="{{.SERVICE_ID}}"
+        WAVS_SIGNING_KEY=""
+        SIGNER_HD_INDEX=1
+        if [ -n "$SERVICE_ID_VAL" ]; then
+          SIGNER_INFO=$(curl -sf "{{.WAVS_ENDPOINT}}/dev/services/${SERVICE_ID_VAL}/signer" 2>/dev/null || echo "{}")
+          WAVS_SIGNING_KEY=$(echo "$SIGNER_INFO" | jq -r '.address // empty')
+          HD_IDX=$(echo "$SIGNER_INFO" | jq -r '.hd_index // empty')
+          if [ -n "$HD_IDX" ]; then
+            SIGNER_HD_INDEX=$HD_IDX
+          fi
+        fi
+        if [ -z "$WAVS_SIGNING_KEY" ]; then
+          echo "⚠️  Could not query WAVS service signer; falling back to mnemonic index 1"
+          WAVS_SIGNING_KEY=$(cast wallet address --mnemonic "$APP_MNEMONIC" --mnemonic-index 1)
+          SIGNER_HD_INDEX=1
+        fi
+
+        echo "🔑 Operator: ${OPERATOR_ADDRESS}"
+        echo "🔑 Signing key: ${WAVS_SIGNING_KEY} (HD index ${SIGNER_HD_INDEX})"
+
+        # Fund both addresses on local network (1 ETH each)
+        cast rpc anvil_setBalance ${OPERATOR_ADDRESS} 0xde0b6b3a7640000 --rpc-url {{.RPC_URL}}
+        cast rpc anvil_setBalance ${WAVS_SIGNING_KEY} 0xde0b6b3a7640000 --rpc-url {{.RPC_URL}}
+
+        # registerOperator (owner = FUNDED_KEY = PRIVATE_KEY)
+        PRIVATE_KEY=$(task config:funded-key)
+        cast send {{.WAVS_SERVICE_MANAGER_ADDRESS}} \
+          "registerOperator(address,uint256)" ${OPERATOR_ADDRESS} 1000 \
+          --private-key ${PRIVATE_KEY} --rpc-url {{.RPC_URL}}
+
+        # updateOperatorSigningKey (signed by the service-specific signing key)
+        encoded=$(cast abi-encode "f(address)" "$OPERATOR_ADDRESS")
+        msg=$(cast keccak "$encoded")
+        sig=$(cast wallet sign --no-hash --mnemonic "$APP_MNEMONIC" \
+              --mnemonic-index ${SIGNER_HD_INDEX} "$msg")
+        cast send {{.WAVS_SERVICE_MANAGER_ADDRESS}} \
+          "updateOperatorSigningKey(address,bytes)" ${WAVS_SIGNING_KEY} ${sig} \
+          --private-key ${OPERATOR_KEY} --rpc-url {{.RPC_URL}}
+
+        # Verify
+        cast call {{.WAVS_SERVICE_MANAGER_ADDRESS}} \
+          "getLatestOperatorSigningKey(address)" ${OPERATOR_ADDRESS} --rpc-url {{.RPC_URL}}
+
+        echo "Mining 1 block..."
+        cast rpc anvil_mine --rpc-url {{.RPC_URL}} 2>/dev/null
+
+        echo "✅ App node operator registered"

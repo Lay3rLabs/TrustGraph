@@ -7,7 +7,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
-wit-bindgen-rt = { workspace = true, features = ["async"] }
+wit-bindgen = { workspace = true }
 wavs-wasi-utils = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -47,4 +47,3 @@ lto = true
 
 [package.metadata.component]
 package = "component:trust-graph"
-target = "wavs:operator@=1.3.0"

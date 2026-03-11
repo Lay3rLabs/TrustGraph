@@ -12,23 +12,20 @@ rust-version = "1.87.0"
 
 [workspace.dependencies]
 # WASI
-wit-bindgen-rt = { version = "0.44.0", features = ["bitflags"] }
-wit-bindgen = "0.44.0"
-wstd = "0.5.4"
+wit-bindgen = { version = "0.48.0", features = ["bitflags"] }
+wstd = "0.5.6"
 wasi = "0.14.2"
-wavs-wasi-utils = "=1.2.0"
+wavs-wasi-utils = "=2.6.0"
 
-# WAVS (https://github.com/Lay3rLabs/wavs-tools/pull/123)
+# WAVS
 wavs-llm = { path = "packages/llm" }
-wavs-eas = { git = "https://github.com/Lay3rLabs/wavs-tools", rev = "5cba6bb758a6c64bbae4b58cbf22ab5f91ed2404", package = "wavs-eas" }
-wavs-indexer-api = { git = "https://github.com/Lay3rLabs/wavs-tools", rev = "5cba6bb758a6c64bbae4b58cbf22ab5f91ed2404", package = "wavs-indexer-api" }
-wavs-merkle-sources = { git = "https://github.com/Lay3rLabs/wavs-tools",  rev = "5cba6bb758a6c64bbae4b58cbf22ab5f91ed2404", package = "wavs-merkle-sources" }
-wavs-ipfs = { git = "https://github.com/Lay3rLabs/wavs-tools", rev = "5cba6bb758a6c64bbae4b58cbf22ab5f91ed2404", package = "wavs-ipfs"}
-
-# Local packages
-wavs-merkler = { path = "packages/wavs-merkler" }
+wavs-eas = { git = "https://github.com/Lay3rLabs/wavs-tools", branch = "wavs-v2", package = "wavs-eas" }
+wavs-indexer-api = { git = "https://github.com/Lay3rLabs/wavs-tools", branch = "wavs-v2", package = "wavs-indexer-api" }
+wavs-merkle-sources = { git = "https://github.com/Lay3rLabs/wavs-tools", branch = "wavs-v2", package = "wavs-merkle-sources" }
+wavs-ipfs = { git = "https://github.com/Lay3rLabs/wavs-tools", branch = "wavs-v2", package = "wavs-ipfs" }
 
 # Other
+merkle-tree-rs = "0.1.0"
 schemars = "1.0.4"
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"

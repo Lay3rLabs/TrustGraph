@@ -15,7 +15,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 schemars = { workspace = true }
 anyhow = { workspace = true }
-wit-bindgen-rt = { workspace = true, features = ["bitflags"] }
+wit-bindgen = { workspace = true }
 alloy-sol-macro = { workspace = true }
 alloy-sol-types = { workspace = true }
 alloy-primitives = { workspace = true }
@@ -42,4 +42,3 @@ lto = true
 
 [package.metadata.component]
 package = "component:llm-attester"
-target = "wavs:operator@=1.3.0"

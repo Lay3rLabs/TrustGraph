@@ -33,12 +33,16 @@ const program = new Command('deploy-script')
   .option(
     '-w, --wavs-url <wavsUrl>',
     'The WAVS operator URL for the service',
-    'http://127.0.0.1:8041'
+    'http://localhost:8041'
   )
   .option(
     '-a, --aggregator-url <aggregatorUrl>',
     'The aggregator URL for the service',
     'http://127.0.0.1:8040'
+  )
+  .option(
+    '--use-wavs-app-signer',
+    'Register the WAVS app node signing key directly (skips Docker operator setup)'
   )
   .option(
     '-t, --stake-threshold <stakeThreshold>',
@@ -53,6 +57,13 @@ const program = new Command('deploy-script')
   )
   .option('-g, --ipfs-gateway <ipfsGateway>', 'The IPFS gateway to use')
 
+function readWavsSigningMnemonic(): string {
+  const toml = fs.readFileSync('wavs.toml', 'utf-8')
+  const match = toml.match(/signing_mnemonic\s*=\s*"([^"]+)"/)
+  if (!match) throw new Error('signing_mnemonic not found in wavs.toml')
+  return match[1]
+}
+
 const main = async () => {
   const {
     envName,
@@ -65,6 +76,7 @@ const main = async () => {
       aggregatorUrl,
       stakeThreshold,
       quorum: _quorum,
+      useWavsAppSigner,
     },
   } = initProgram(program)
 
@@ -213,46 +225,17 @@ const main = async () => {
     )
   }
 
-  // Create and start aggregator
-  await exec('pnpm', 'deploy:create-aggregator', '1', '-f')
-  await execFull({
-    cmd: ['bash', './infra/aggregator-1/start.sh'],
-    env: {
-      IPFS_GATEWAY: env.ipfs.gateway,
-    },
-  })
-  await sleep(3)
-
-  // Register service on aggregator
-  const res = await fetch(aggregatorUrl + '/services', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      service_manager: {
-        evm: {
-          chain: env.submitChain,
-          address: serviceManagerAddress,
-        },
+  // Create and start operator (skip when using the WAVS app node signer)
+  if (!useWavsAppSigner) {
+    await exec('pnpm', 'deploy:create-operator', '1', '-f')
+    await execFull({
+      cmd: ['bash', './infra/wavs-1/start.sh'],
+      env: {
+        IPFS_GATEWAY: env.ipfs.gateway,
       },
-    }),
-  })
-  if (!res.ok) {
-    throw new Error(
-      `❌ Failed to register service on aggregator: ${res.statusText} (${(await res.text().catch(() => '<unable to parse response body>')) || '<no body>'})`
-    )
+    })
+    await sleep(3)
   }
-
-  // Create and start operator
-  await exec('pnpm', 'deploy:create-operator', '1', '-f')
-  await execFull({
-    cmd: ['bash', './infra/wavs-1/start.sh'],
-    env: {
-      IPFS_GATEWAY: env.ipfs.gateway,
-    },
-  })
-  await sleep(3)
 
   // Deploy the service.json to WAVS
   await execFull({
@@ -294,14 +277,17 @@ const main = async () => {
     JSON.stringify(deploymentSummary, null, 2)
   )
 
-  // Register service-specific operator
-  await execFull({
-    cmd: ['task', 'setup-avs-signing'],
-    env: {
-      SERVICE_ID: serviceId,
-      HD_INDEX: '1',
-    },
-  })
+  // Register service-specific operator (skip when using the WAVS app node signer —
+  // registration is handled by single-operator-poa-wavs-app below)
+  if (!useWavsAppSigner) {
+    await execFull({
+      cmd: ['task', 'setup-avs-signing'],
+      env: {
+        SERVICE_ID: serviceId,
+        HD_INDEX: '1',
+      },
+    })
+  }
 
   // Reset registry
   await exec('warg', 'reset', '--registry', env.registry).catch((err) =>
@@ -321,7 +307,19 @@ const main = async () => {
   // On dev, set up single operator POA
   if (envName === 'dev') {
     console.log(chalk.blueBright('⚙️ Setting up single operator POA...'))
-    await exec('task', 'deploy:single-operator-poa-local')
+    if (useWavsAppSigner) {
+      const wavsMnemonic = readWavsSigningMnemonic()
+      await execFull({
+        cmd: ['task', 'deploy:single-operator-poa-wavs-app'],
+        env: {
+          SERVICE_ID: serviceId,
+          WAVS_ENDPOINT: wavsUrl,
+          WAVS_APP_MNEMONIC: wavsMnemonic,
+        },
+      })
+    } else {
+      await exec('task', 'deploy:single-operator-poa-local')
+    }
   }
 
   console.log(chalk.greenBright('🎉🎉🎉 Deployment complete! 🎉🎉🎉'))
